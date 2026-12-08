@@ -64,6 +64,7 @@ nav button.on{color:var(--navy);box-shadow:inset 0 3px 0 var(--blue)}
 .thumbs{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.thumb{position:relative;width:88px}.thumb img{width:88px;height:66px;object-fit:cover;border-radius:var(--r);display:block;border:1px solid var(--border)}.thumb button{position:absolute;top:2px;right:2px;background:rgba(22,35,63,.85);color:#fff;border:0;border-radius:var(--r);font-size:12px;padding:1px 6px;cursor:pointer}
 .ic{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:-3px;margin-right:8px;flex:none}
 nav .ic{display:block;width:21px;height:21px;margin:0 auto 4px}
+.mic{display:none;float:right;align-items:center;gap:4px;margin-top:-4px;background:#fff;border:1px solid var(--border);border-radius:var(--r);color:var(--navy);font:inherit;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:none;padding:4px 9px;cursor:pointer}body.hasdict .mic{display:inline-flex}.mic .ic{width:14px;height:14px;margin:0}.mic.on{background:var(--danger);border-color:var(--danger);color:#fff}
 a.btn{text-decoration:none}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.chip{background:var(--band);color:var(--navy);border-radius:99px;padding:6px 6px 6px 11px;font-size:13px;font-weight:600}.chip small{font-weight:400;color:var(--muted)}.chip button{background:none;border:0;color:var(--danger);font:inherit;font-weight:700;padding:0 6px;cursor:pointer}
 .toast{position:fixed;left:50%;bottom:calc(76px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--navy);color:#fff;padding:10px 16px;border-radius:var(--r);font-size:13px;opacity:0;transition:opacity .25s;pointer-events:none;z-index:9;max-width:90%;text-align:center}
@@ -223,17 +224,36 @@ function syncFields(){
 
 $('#partSel').onchange=e=>{const v=e.target.value;if(v==='otro'){$('#otroBox').hidden=false;$('#otroN').focus()}else if(v){const [n,em]=v.split('|');addPart(n,em)}e.target.value=''};
 $('#otroAdd').onclick=()=>{const n=$('#otroN').value.trim();if(!n){toast('Escribe el nombre');return}addPart(n,$('#otroE').value);$('#otroN').value='';$('#otroBox').hidden=true};
+// ---- dictado
+const MICSVG='<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></svg>';
+const micBtn=path=>`<button type="button" class="mic" data-mic="${path}">${MICSVG} Dictar</button>`;
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let DICT=null,dictPath=null,dictBtn=null,rec=null;
+if(SR)document.body.classList.add('hasdict');
+if(window.claude&&claude.use)claude.use('dictation').then(d=>{if(!d)return;DICT=d;document.body.classList.add('hasdict');d.onFinal(({text})=>{if(dictPath)dictAppend(dictPath,text)});d.onState(({state})=>{if(state==='idle')clearMic()})}).catch(()=>{});
+function dictAppend(path,text){text=(text||'').trim();if(!text||!S)return;const el=document.querySelector(`[data-p="${path}"]`);if(!el)return;const v=el.value;el.value=(v&&!/\s$/.test(v)?v+' ':v)+text;setP(path,el.value);save()}
+function clearMic(){if(dictBtn){dictBtn.classList.remove('on');dictBtn.innerHTML=MICSVG+' Dictar'}dictBtn=null;dictPath=null;rec=null}
+function stopDict(){try{if(rec)rec.stop();else if(DICT)DICT.stop()}catch(e){}clearMic()}
+function toggleMic(btn){
+  const same=dictBtn===btn;if(dictBtn)stopDict();if(same)return;
+  dictPath=btn.dataset.mic;dictBtn=btn;btn.classList.add('on');btn.innerHTML=MICSVG+' Detener';
+  if(DICT){DICT.start().catch(e=>{toast(String(e&&e.reason||e).includes('not_granted')?'Permiso de micrófono rechazado':'No se pudo activar el dictado');clearMic()});return}
+  try{rec=new SR();rec.lang='es-MX';rec.continuous=true;rec.interimResults=false;
+    rec.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)dictAppend(dictPath,e.results[i][0].transcript)};
+    rec.onerror=ev=>{toast(ev.error==='not-allowed'||ev.error==='service-not-allowed'?'Permite el micrófono o usa el micrófono del teclado':'Dictado detenido');clearMic()};
+    rec.onend=()=>clearMic();rec.start()}catch(e){toast('Dictado no disponible; usa el micrófono del teclado');clearMic()}
+}
 // ---- componentes
 const seg=(p,arr,v,cols,tog,cls='')=>`<div class="seg ${cls}">${arr.map(o=>{const on=v===o,c=cols[o],tc=c==='#d9a53a'?NAVY:'#fff';return `<button type="button" data-seg="${p}" data-v="${o}" ${tog?'data-tog="1"':''} style="${on?`background:${c};border-color:${c};color:${tc}`:''}">${o}</button>`}).join('')}</div>`;
 function renderInsp(){
-  $('#areaL').innerHTML=S.areas.map((a,i)=>`<div class="card b"><button class="x" data-del="areas" data-i="${i}">Quitar</button><label>Área</label><input data-p="areas.${i}.n" value="${esc(a.n)}" placeholder="Zona o sistema inspeccionado"><label>Condición</label>${seg('areas.'+i+'.cond',['Bueno','Regular','Deficiente','No accedido'],a.cond,CC,1)}<label>Observación</label><input data-p="areas.${i}.nota" value="${esc(a.nota)}" placeholder="Opcional"><div class="thumbs">${(a.fot||[]).map((f,j)=>`<div class="thumb"><img src="${f.d}"><button data-delaf="${i}.${j}">Quitar</button></div>`).join('')}</div><label class="btn s" style="cursor:pointer;margin-top:10px;font-size:13px;letter-spacing:0;text-transform:none;color:var(--navy)">+ Agregar foto<input type="file" accept="image/*" multiple data-afoto="${i}" style="display:none"></label></div>`).join('');
+  $('#areaL').innerHTML=S.areas.map((a,i)=>`<div class="card b"><button class="x" data-del="areas" data-i="${i}">Quitar</button><label>Área</label><input data-p="areas.${i}.n" value="${esc(a.n)}" placeholder="Zona o sistema inspeccionado"><label>Condición</label>${seg('areas.'+i+'.cond',['Bueno','Regular','Deficiente','No accedido'],a.cond,CC,1)}<label>Observación ${micBtn(`areas.${i}.nota`)}</label><input data-p="areas.${i}.nota" value="${esc(a.nota)}" placeholder="Opcional"><div class="thumbs">${(a.fot||[]).map((f,j)=>`<div class="thumb"><img src="${f.d}"><button data-delaf="${i}.${j}">Quitar</button></div>`).join('')}</div><label class="btn s" style="cursor:pointer;margin-top:10px;font-size:13px;letter-spacing:0;text-transform:none;color:var(--navy)">+ Agregar foto<input type="file" accept="image/*" multiple data-afoto="${i}" style="display:none"></label></div>`).join('');
 }
 function renderHal(){
   $('#halL').innerHTML=S.hal.map((h,i)=>`<div class="card d"><button class="x" data-del="hal" data-i="${i}">Quitar</button><div class="row"><div><label>Tipo</label><select data-p="hal.${i}.tipo">${opt(TIPOS,h.tipo)}</select></div><div><label>Estudio adicional</label><select data-p="hal.${i}.estudio">${opt(['No','Sí'],h.estudio)}</select></div></div>
   <label>Severidad</label>${seg('hal.'+i+'.sev',['Baja','Media','Alta'],h.sev,CS)}
   <label>Ubicación</label><input data-p="hal.${i}.ubic" value="${esc(h.ubic)}" placeholder="Nivel, eje o área">
-  <label>Descripción</label><textarea data-p="hal.${i}.desc" placeholder="Qué se observó">${esc(h.desc)}</textarea>
-  <label>Recomendación</label><textarea data-p="hal.${i}.rec">${esc(h.rec)}</textarea>
+  <label>Descripción ${micBtn(`hal.${i}.desc`)}</label><textarea data-p="hal.${i}.desc" placeholder="Qué se observó">${esc(h.desc)}</textarea>
+  <label>Recomendación ${micBtn(`hal.${i}.rec`)}</label><textarea data-p="hal.${i}.rec">${esc(h.rec)}</textarea>
   <label>CAPEX estimado (US$)</label><input data-p="hal.${i}.capex" inputmode="decimal" value="${esc(h.capex)}" placeholder="Opcional"></div>`).join('');
   $('#penL').innerHTML=S.pen.map((p,i)=>`<div class="card"><button class="x" data-del="pen" data-i="${i}">Quitar</button><label>Solicitud o pendiente</label><input data-p="pen.${i}.t" value="${esc(p.t)}"><div class="row" style="margin-top:11px"><div><label>Responsable</label><input data-p="pen.${i}.resp" value="${esc(p.resp)}"></div><div><label>Fecha</label><input type="date" data-p="pen.${i}.f" value="${esc(p.f)}"></div></div></div>`).join('');
 }
@@ -266,6 +286,8 @@ document.addEventListener('click',e=>{
   const op=e.target.closest('[data-open]');
   if(op){all().then(l=>{const r=l.find(x=>x.id===op.dataset.open);if(r)openRep(r)});return}
   if(!S)return;
+  const mc=e.target.closest('[data-mic]');
+  if(mc){toggleMic(mc);return}
   const sg=e.target.closest('[data-seg]');
   if(sg){const p=sg.dataset.seg,v=sg.dataset.v;setP(p,sg.dataset.tog&&getP(p)===v?'':v);renderInsp();renderHal();renderPasos();if(curTab===4)summary();head();save();return}
   const a=e.target.closest('[data-add]');
