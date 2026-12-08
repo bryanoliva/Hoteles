@@ -160,7 +160,7 @@ a.btn{text-decoration:none}
 
 <script>
 const HOTELES={'HC Guatemala':'Guatemala','Xela':'Guatemala','HC San Salvador':'El Salvador','HP San Pedro Sula':'Honduras','HP Tegucigalpa':'Honduras','HP Managua':'Nicaragua'};
-const DIAS=['Día 1','Día 2','Día 3'],DISC=['Estructural','Envolvente','MEP','General'];
+const DIAS=['Día 1','Día 2','Día 3'],DISC=['General','Estructural','Envolvente','MEP'];
 const AREAS={
  Estructural:['Nudos viga-columna','Fisuras por flexión','Losas','Muros','Columnas','Cimentación y sótanos','Cubierta y azotea','Juntas sísmicas'],
  Envolvente:['Fachada y muros cortina','Ventanería y sellos','Cubierta e impermeabilización','Terrazas y balcones','Juntas y remates'],
@@ -195,7 +195,7 @@ let tm;function save(){clearTimeout(tm);tm=setTimeout(()=>{if(S){S.upd=Date.now(
 // ---- estado
 let S=null,curTab=0;
 const defAreas=d=>AREAS[d].map(n=>({d,n,cond:'',nota:'',fot:[]}));
-let inspD='Estructural';
+let inspD='General';
 const hasData=a=>a.cond||a.nota||(a.fot&&a.fot.length);
 const dOf=(a,r)=>a.d||(DISC.includes(r.disc)?r.disc:'General');
 const discsOf=r=>{const A=r.areas||[],u=DISC.filter(d=>A.some(a=>dOf(a,r)===d&&hasData(a)));if(u.length)return u;const k=DISC.filter(d=>A.some(a=>dOf(a,r)===d));return k.length?k:['General']};
@@ -209,7 +209,7 @@ const nInsp=()=>S.areas.filter(a=>a.cond?a.cond!=='No accedido':((a.fot&&a.fot.l
 
 // ---- vistas
 function showList(){if(S){clearTimeout(tm);S.upd=Date.now();put(S)}S=null;$('#vRep').hidden=true;$('#vList').hidden=false;$('#nav').hidden=true;$('#back').hidden=true;$('#hTitle').textContent='Informes de visita';$('#hBar').style.width='0';renderList();scrollTo(0,0)}
-function openRep(r){inspD='Estructural';S=Object.assign(blank(),r);const sa=(typeof SEEDS!=='undefined'&&String(r.id).startsWith('seed-'))?((SEEDS.find(x=>x.id===r.id)||{}).areas||[]):[];S.areas.forEach(a=>{if(!a.d)a.d=(sa.find(z=>z.n===a.n)||{}).d||dOf(a,r)});$('#vList').hidden=true;$('#vRep').hidden=false;$('#nav').hidden=false;$('#back').hidden=false;syncFields();renderInsp();renderHal();renderPasos();renderFot();go(0)}
+function openRep(r){inspD='General';S=Object.assign(blank(),r);const sa=(typeof SEEDS!=='undefined'&&String(r.id).startsWith('seed-'))?((SEEDS.find(x=>x.id===r.id)||{}).areas||[]):[];S.areas.forEach(a=>{if(!a.d)a.d=(sa.find(z=>z.n===a.n)||{}).d||dOf(a,r)});$('#vList').hidden=true;$('#vRep').hidden=false;$('#nav').hidden=false;$('#back').hidden=false;syncFields();renderInsp();renderHal();renderPasos();renderFot();go(0)}
 async function renderList(){
   const l=(await all()).filter(r=>!String(r.id).startsWith('__')).sort((a,b)=>(b.upd||0)-(a.upd||0));
   $('#repL').innerHTML=l.length?l.map(r=>`<div class="rep" data-open="${r.id}"><button class="x" data-delrep="${r.id}">Eliminar</button><b>${esc(r.hotel||'Sin hotel')}</b><div class="mut">${fmtF(r.fecha)} · ${esc(discTxt(r))} · ${esc(r.dia)}</div><div class="mut">${(r.areas||[]).filter(a=>a.cond?a.cond!=='No accedido':((a.fot&&a.fot.length)||a.nota)).length} áreas inspeccionadas · ${(r.hal||[]).length} hallazgos · ${(r.fot||[]).length+(r.areas||[]).reduce((n,a)=>n+(a.fot||[]).length,0)} fotos</div></div>`).join(''):'<p class="mut">Aún no hay informes. Crea el primero con el botón de arriba.</p>';
