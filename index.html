@@ -357,7 +357,16 @@ async function makePDF(){
       else if(it.t==='chips'){lab(it.l);cy+=4;let x=X0;it.v.forEach(c=>{doc.setFont('helvetica','bold');doc.setFontSize(8);const w1=doc.getTextWidth(c[0]),w2=(doc.setFont('helvetica','normal'),doc.getTextWidth(' '+c[1])),w=w1+w2+6;if(x+w>X0+IW){x=X0;cy+=7.5}if(!dry){doc.setFillColor(...BAND);doc.roundedRect(x,cy,w,6,3,3,'F');T(c[0],x+3,cy+4.1,{s:8,b:1,c:cNAVY});T(' '+c[1],x+3+w1,cy+4.1,{s:7,c:MUTED})}x+=w+2});cy+=9}
       else if(it.t==='photos'){let x=X0;cy+=1;let rh=0;it.v.forEach(f=>{const hh=24,w=Math.min(f.w*hh/f.h,50),h2=w*f.h/f.w;if(x+w>X0+IW){x=X0;cy+=rh+2;rh=0}if(!dry){doc.addImage(f.d,'JPEG',x,cy,w,h2);doc.setDrawColor(...LINE);doc.setLineWidth(.2);doc.rect(x,cy,w,h2)}x+=w+2;rh=Math.max(rh,h2)});cy+=rh+3}
     });return cy-y0};
-  const card=(col,items)=>{const h=lay(true,0,items)+3.5;need(h+3);doc.setDrawColor(...LINE);doc.setLineWidth(.25);doc.rect(M,y,CW,h);doc.setFillColor(...col);doc.rect(M,y,CW,.9,'F');lay(false,y+2.5,items);y+=h+4};
+  const photoRows=list=>{const BW=(IW-3)/2,BH=70,rows=[];let cur=[],x=0,rh=0;list.forEach(f=>{const k=Math.min(BW/f.w,BH/f.h),w=f.w*k,h=f.h*k;if(cur.length&&x+w>IW+.01){rows.push({it:cur,h:rh});cur=[];x=0;rh=0}cur.push({f,w,h,x});x+=w+3;rh=Math.max(rh,h)});if(cur.length)rows.push({it:cur,h:rh});return rows};
+  const cardP=(col,base,photos)=>{let rows=photoRows(photos),first=true;
+    while(first||rows.length){const hh=first?lay(true,0,base)+1:2,avail=H-16-y-6;let take=0,sum=hh;
+      while(take<rows.length&&sum+rows[take].h+3<=avail){sum+=rows[take].h+3;take++}
+      if(take===0&&rows.length){if(y>30){doc.addPage();pg++;top();continue}take=1;sum=hh+rows[0].h+3}
+      const h=sum+3.5;doc.setDrawColor(...LINE);doc.setLineWidth(.25);doc.rect(M,y,CW,h);doc.setFillColor(...col);doc.rect(M,y,CW,.9,'F');
+      if(first)lay(false,y+2.5,base);let py=y+2.5+hh;
+      rows.slice(0,take).forEach(r=>{r.it.forEach(q=>{doc.addImage(q.f.d,'JPEG',X0+q.x,py,q.w,q.h);doc.setDrawColor(...LINE);doc.setLineWidth(.2);doc.rect(X0+q.x,py,q.w,q.h)});py+=r.h+3});
+      y+=h+4;rows=rows.slice(take);first=false}};
+  const card=(col,items)=>{const lp=items[items.length-1];if(lp&&lp.t==='photos')return cardP(col,items.slice(0,-1),lp.v);const h=lay(true,0,items)+3.5;need(h+3);doc.setDrawColor(...LINE);doc.setLineWidth(.25);doc.rect(M,y,CW,h);doc.setFillColor(...col);doc.rect(M,y,CW,.9,'F');lay(false,y+2.5,items);y+=h+4};
   const sec=t=>{need(48);y+=1;bar(t)};
 
   // datos
@@ -371,7 +380,7 @@ async function makePDF(){
   sec('Áreas inspeccionadas');
   const hasA=DISC.some(d=>S.areas.some(a=>a.d===d&&hasData(a)));
   if(!hasA){T('Sin áreas registradas.',M,y,{c:MUTED});y+=8}
-  DISC.forEach(d=>{const L=S.areas.filter(a=>a.d===d&&hasData(a));if(!L.length)return;const n=L.filter(doneA).length;need(62);doc.setFillColor(...cNAVY);doc.roundedRect(M,y,CW,6.4,1,1,'F');T(`${d}  ${n}/${S.areas.filter(a=>a.d===d).length}`,M+3,y+4.4,{s:8.5,b:1,c:WHITE,cs:.3});y+=9.5;
+  DISC.forEach(d=>{const L=S.areas.filter(a=>a.d===d&&hasData(a));if(!L.length)return;const n=L.filter(doneA).length;need(100);doc.setFillColor(...cNAVY);doc.roundedRect(M,y,CW,6.4,1,1,'F');T(`${d}  ${n}/${S.areas.filter(a=>a.d===d).length}`,M+3,y+4.4,{s:8.5,b:1,c:WHITE,cs:.3});y+=9.5;
     L.forEach(a=>card(cBLUE,[{t:'val',l:'Área',v:a.n,b:1},{t:'segs',l:'Condición',o:['Bueno','Regular','Deficiente','No accedido'],v:a.cond,cols:CC},...(a.nota?[{t:'text',l:'Observación',v:a.nota}]:[]),...((a.fot&&a.fot.length)?[{t:'photos',v:a.fot}]:[])]))});
 
   // hallazgos
