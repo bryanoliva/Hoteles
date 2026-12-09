@@ -133,6 +133,10 @@ a.btn{text-decoration:none}
     <div id="conclS"></div>
     <label>Comentario</label><textarea data-p="conclT" placeholder="Sustento de la conclusión. Es preliminar: la decisión final es del comité."></textarea>
   </div>
+    <div class="card"><h2 data-ic="camera">Opciones del PDF</h2>
+    <label>Foto de portada</label><select id="coverS"></select><div id="coverP" style="margin-top:8px"></div>
+    <label style="display:flex;gap:10px;align-items:center;margin-top:14px;text-transform:none;letter-spacing:0;font-size:14px;color:var(--navy)"><input type="checkbox" id="light" style="width:20px;height:20px"> PDF ligero (fotos comprimidas, para WhatsApp o correo)</label>
+  </div>
   <div class="kpis" id="kpis"></div>
   <button class="btn bl" id="share">Compartir PDF (WhatsApp, correo…)</button>
   <button class="btn gr" id="pdf">Descargar PDF</button>
@@ -266,6 +270,7 @@ function renderHal(){
 function renderPasos(){$('#pasL').innerHTML=(S.pasos||[]).map((x,i)=>`<div class="card g"><button class="x" data-del="pasos" data-i="${i}">Quitar</button><label>Paso a seguir</label><textarea data-p="pasos.${i}.t" placeholder="Qué se debe hacer">${esc(x.t)}</textarea><div class="row" style="margin-top:11px"><div><label>Responsable</label><input data-p="pasos.${i}.resp" value="${esc(x.resp)}"></div><div><label>Fecha</label><input type="date" data-p="pasos.${i}.f" value="${esc(x.f)}"></div></div><label>Estado</label>${seg('pasos.'+i+'.est',['Pendiente','En proceso','Hecho'],x.est,{Pendiente:'#5a6f8f','En proceso':'#e08030',Hecho:'#5c9e5c'})}</div>`).join('')}
 function renderFot(){$('#fotL').innerHTML=S.fot.map((x,i)=>`<div class="card b"><button class="x" data-del="fot" data-i="${i}">Quitar</button><img class="ph" src="${x.d}"><label>Comentario</label><input data-p="fot.${i}.c" value="${esc(x.c)}" placeholder="Ubicación / qué muestra"></div>`).join('')}
 function summary(){
+  pdfOpts();
   $('#conclS').innerHTML=seg('concl',Object.keys(CK),S.concl,CK,1,'v');
   const alta=S.hal.filter(h=>h.sev==='Alta').length,def=S.areas.filter(a=>a.cond==='Deficiente').length;
   $('#kpis').innerHTML=`<div class="kpi" style="border-top-color:var(--blue)"><small>Áreas</small><b>${nInsp()}</b><span>de ${S.areas.length} · ${def} deficientes</span></div><div class="kpi" style="border-top-color:var(--green)"><small>Hallazgos</small><b>${S.hal.length}</b><span>${alta} de severidad alta</span></div>`;
@@ -277,7 +282,7 @@ function summary(){
 $('#nav').onclick=e=>{const b=e.target.closest('button');if(b)go(+b.dataset.t)};
 $('#back').onclick=showList;
 $('#nuevo').onclick=()=>{const r=blank();put(r);openRep(r)};
-document.addEventListener('change',e=>{const el=e.target;if(el.dataset&&el.dataset.mvd!==undefined&&S){const a=S.areas[+el.dataset.mvd];if(a){a.d=el.value;save();renderInsp();toast('Movida a '+el.value)}}});
+document.addEventListener('change',e=>{const el=e.target;if(el.id==='coverS'&&S){const v=el.value;if(!v)S.cover=null;else{const q=v.split('.');S.cover={k:q[0],i:+q[1],j:+q[2]}}save();pdfOpts();return}if(el.dataset&&el.dataset.mvd!==undefined&&S){const a=S.areas[+el.dataset.mvd];if(a){a.d=el.value;save();renderInsp();toast('Movida a '+el.value)}}});
 document.addEventListener('input',e=>{
   const el=e.target,p=el.dataset.p;if(!p||!S)return;
   setP(p,el.value);
@@ -329,6 +334,9 @@ function shrink(file){return new Promise((res,rej)=>{const r=new FileReader();r.
 $('#fIn').onchange=async e=>{for(const f of e.target.files){try{S.fot.push(await shrink(f))}catch(x){toast('No se pudo leer una foto')}}e.target.value='';renderFot();save()};
 
 // ---- PDF
+function liteImg(d){return new Promise((res,rej)=>{const im=new Image();im.onload=()=>{const m=640,s=Math.min(1,m/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*s);c.height=Math.round(im.height*s);c.getContext('2d').drawImage(im,0,0,c.width,c.height);res(c.toDataURL('image/jpeg',.55))};im.onerror=rej;im.src=d})}
+const LITE=()=>!!(document.getElementById('light')&&document.getElementById('light').checked);
+function pdfOpts(){const el=$('#coverS');if(!el)return;const o=['<option value="">Sin portada</option>'];S.fot.forEach((f,j)=>o.push(`<option value="g.0.${j}">Fotos generales · foto ${j+1}</option>`));S.areas.forEach((a,i)=>(a.fot||[]).forEach((f,j)=>o.push(`<option value="a.${i}.${j}">${esc(a.n||'Área')} · foto ${j+1}</option>`)));el.innerHTML=o.join('');const c=S.cover;el.value=c?`${c.k}.${c.i||0}.${c.j}`:'';if(el.value===''&&c)S.cover=null;const cv=c&&(c.k==='g'?S.fot[c.j]:((S.areas[c.i]||{}).fot||[])[c.j]);$('#coverP').innerHTML=cv?`<img class="ph" src="${cv.d}" style="max-height:140px;object-fit:contain">`:''}
 async function makePDF(){
   const {jsPDF}=window.jspdf;const doc=new jsPDF({unit:'mm',format:'a4'});
   const W=210,M=14,CW=W-2*M,H=297;let y=0,pg=1;
@@ -344,30 +352,63 @@ async function makePDF(){
   const bar=(t)=>{need(18);doc.setFillColor(...cNAVY);doc.roundedRect(M,y,CW,7,1,1,'F');T(t.toUpperCase(),M+3,y+4.8,{s:9,b:1,c:WHITE,cs:.4});y+=11};
   top();
 
+  // ---- modo ligero y numeración de fotos
+  const LT=!!(document.getElementById('light')&&document.getElementById('light').checked);
+  const cache=new Map();
+  if(LT){for(const f of [...S.fot,...S.areas.flatMap(a=>a.fot||[])]){try{cache.set(f,await liteImg(f.d))}catch(e){}}}
+  const pic=f=>cache.get(f)||f.d;
+  let fn=0;
+  const PGS={};
+  const SEV={Alta:0,Media:1,Baja:2};
+  const HAL=[...S.hal].sort((a,b)=>(SEV[a.sev]??3)-(SEV[b.sev]??3));
+  const cAMB2=hx('#a87a14');
+  const attn=a=>a.cond==='Regular'||a.cond==='Deficiente';
+  const halRef=a=>{const n=(a.n||'').toLowerCase();if(n.length<4)return 0;const k=HAL.findIndex(h=>{const u=(h.ubic||'').toLowerCase();return u&&(u.includes(n)||n.includes(u))});return k+1};
+
   // ---- motor de tarjetas (misma estructura visual que el app)
   const IW=CW-6,X0=M+3;
   const lay=(dry,y0,items)=>{let cy=y0;
     const lab=(s,x=X0)=>{if(!dry)T(String(s).toUpperCase(),x,cy+2.6,{s:6.8,b:1,c:MUTED,cs:.3})};
     items.forEach(it=>{
       if(it.t==='val'){lab(it.l);cy+=4;const l=wrap(it.v||'–',IW,9.5,it.b);if(!dry){doc.setFont('helvetica',it.b?'bold':'normal');doc.setFontSize(9.5);doc.setTextColor(...(it.v?cNAVY:MUTED));doc.text(l,X0,cy+3)}cy+=l.length*4.3+2.5}
-      else if(it.t==='text'){if(it.l){lab(it.l);cy+=4}else cy+=1;const l=wrap(it.v,IW,9);if(!dry){doc.setFont('helvetica','normal');doc.setFontSize(9);doc.setTextColor(...BODY);doc.text(l,X0,cy+3)}cy+=l.length*4+2.5}
+      else if(it.t==='text'){if(it.l){lab(it.l);cy+=4}else cy+=1;const l=wrap(it.v,IW,9);if(!dry){doc.setFont('helvetica',it.cb?'bold':'normal');doc.setFontSize(9);doc.setTextColor(...(it.c||BODY));doc.text(l,X0,cy+3)}cy+=l.length*4+2.5}
+      else if(it.t==='note'){if(!dry)T(it.v,X0,cy+3,{s:8,b:1,c:it.c||cBLUE});cy+=5}
       else if(it.t==='cols'){const n=it.c.length,w=IW/n;let mh=0;it.c.forEach((c,i)=>{const x=X0+i*w;lab(c[0],x);const l=wrap(c[1]||'–',w-3,9.5);if(!dry){doc.setFont('helvetica','normal');doc.setFontSize(9.5);doc.setTextColor(...(c[1]?cNAVY:MUTED));doc.text(l,x,cy+7)}mh=Math.max(mh,l.length*4.3)});cy+=4+mh+2.5}
       else if(it.t==='segs'){lab(it.l);cy+=4;const n=it.o.length,g=1.5,w=(IW-g*(n-1))/n;if(!dry)it.o.forEach((o,i)=>{const x=X0+i*w+i*g,on=it.v===o;doc.setDrawColor(...LINE);doc.setLineWidth(.25);if(on){const c=hx(it.cols[o]);doc.setFillColor(...c);doc.roundedRect(x,cy,w,6.2,1,1,'FD');doc.setDrawColor(...c)}else doc.roundedRect(x,cy,w,6.2,1,1,'S');T(o,x+w/2,cy+4.2,{s:7.5,b:1,c:on?(it.cols[o]==='#d9a53a'?cNAVY:WHITE):cNAVY,a:'center'})});cy+=8.7}
-      else if(it.t==='stack'){lab(it.l);cy+=4;it.o.forEach(o=>{const on=it.v===o;if(!dry){doc.setDrawColor(...LINE);doc.setLineWidth(.25);if(on){const c=hx(it.cols[o]);doc.setFillColor(...c);doc.roundedRect(X0,cy,IW,6.2,1,1,'FD');T(o,X0+3,cy+4.2,{s:8.5,b:1,c:WHITE})}else{doc.roundedRect(X0,cy,IW,6.2,1,1,'S');T(o,X0+3,cy+4.2,{s:8.5,c:cNAVY})}}cy+=7.4});cy+=1}
       else if(it.t==='chips'){lab(it.l);cy+=4;let x=X0;it.v.forEach(c=>{doc.setFont('helvetica','bold');doc.setFontSize(8);const w1=doc.getTextWidth(c[0]),w2=(doc.setFont('helvetica','normal'),doc.getTextWidth(' '+c[1])),w=w1+w2+6;if(x+w>X0+IW){x=X0;cy+=7.5}if(!dry){doc.setFillColor(...BAND);doc.roundedRect(x,cy,w,6,3,3,'F');T(c[0],x+3,cy+4.1,{s:8,b:1,c:cNAVY});T(' '+c[1],x+3+w1,cy+4.1,{s:7,c:MUTED})}x+=w+2});cy+=9}
-      else if(it.t==='photos'){let x=X0;cy+=1;let rh=0;it.v.forEach(f=>{const hh=24,w=Math.min(f.w*hh/f.h,50),h2=w*f.h/f.w;if(x+w>X0+IW){x=X0;cy+=rh+2;rh=0}if(!dry){doc.addImage(f.d,'JPEG',x,cy,w,h2);doc.setDrawColor(...LINE);doc.setLineWidth(.2);doc.rect(x,cy,w,h2)}x+=w+2;rh=Math.max(rh,h2)});cy+=rh+3}
     });return cy-y0};
-  const photoRows=list=>{const BW=(IW-3)/2,BH=70,rows=[];let cur=[],x=0,rh=0;list.forEach(f=>{const k=Math.min(BW/f.w,BH/f.h),w=f.w*k,h=f.h*k;if(cur.length&&x+w>IW+.01){rows.push({it:cur,h:rh});cur=[];x=0;rh=0}cur.push({f,w,h,x});x+=w+3;rh=Math.max(rh,h)});if(cur.length)rows.push({it:cur,h:rh});return rows};
-  const cardP=(col,base,photos)=>{let rows=photoRows(photos),first=true;
+  const strip=(h,col)=>{if(col){doc.setFillColor(...col);doc.rect(M,y,1.8,h,'F')}};
+  const card=(col,items,st)=>{const lp=items[items.length-1];if(lp&&lp.t==='photos')return cardP(col,items.slice(0,-1),lp.v,lp.cap,st);const h=lay(true,0,items)+3.5;need(h+3);doc.setDrawColor(...LINE);doc.setLineWidth(.25);doc.rect(M,y,CW,h);doc.setFillColor(...col);doc.rect(M,y,CW,.9,'F');strip(h,st);lay(false,y+2.5,items);y+=h+4};
+  const photoRows=(list,caps)=>{const BW=(IW-3)/2,BH=70,rows=[];let cur=[],x=0,rh=0;list.forEach((f,i)=>{const k=Math.min(BW/f.w,BH/f.h),w=f.w*k,h=f.h*k;if(cur.length&&x+w>IW+.01){rows.push({it:cur,h:rh});cur=[];x=0;rh=0}cur.push({f,w,h,x,cap:caps[i]});x+=w+3;rh=Math.max(rh,h+4.2)});if(cur.length)rows.push({it:cur,h:rh});return rows};
+  const cardP=(col,base,photos,capsIn,st)=>{const caps=photos.map((f,i)=>(capsIn&&capsIn[i])||'');let rows=photoRows(photos,caps),first=true;
     while(first||rows.length){const hh=first?lay(true,0,base)+1:2,avail=H-16-y-6;let take=0,sum=hh;
       while(take<rows.length&&sum+rows[take].h+3<=avail){sum+=rows[take].h+3;take++}
       if(take===0&&rows.length){if(y>30){doc.addPage();pg++;top();continue}take=1;sum=hh+rows[0].h+3}
-      const h=sum+3.5;doc.setDrawColor(...LINE);doc.setLineWidth(.25);doc.rect(M,y,CW,h);doc.setFillColor(...col);doc.rect(M,y,CW,.9,'F');
+      const h=sum+3.5;doc.setDrawColor(...LINE);doc.setLineWidth(.25);doc.rect(M,y,CW,h);doc.setFillColor(...col);doc.rect(M,y,CW,.9,'F');strip(h,st);
       if(first)lay(false,y+2.5,base);let py=y+2.5+hh;
-      rows.slice(0,take).forEach(r=>{r.it.forEach(q=>{doc.addImage(q.f.d,'JPEG',X0+q.x,py,q.w,q.h);doc.setDrawColor(...LINE);doc.setLineWidth(.2);doc.rect(X0+q.x,py,q.w,q.h)});py+=r.h+3});
+      rows.slice(0,take).forEach(r=>{r.it.forEach(q=>{fn++;doc.addImage(pic(q.f),'JPEG',X0+q.x,py,q.w,q.h);doc.setDrawColor(...LINE);doc.setLineWidth(.2);doc.rect(X0+q.x,py,q.w,q.h);T(wrap(`Foto ${fn} · ${q.cap}`,q.w,7)[0],X0+q.x,py+q.h+3.3,{s:7,c:MUTED})});py+=r.h+3});
       y+=h+4;rows=rows.slice(take);first=false}};
-  const card=(col,items)=>{const lp=items[items.length-1];if(lp&&lp.t==='photos')return cardP(col,items.slice(0,-1),lp.v);const h=lay(true,0,items)+3.5;need(h+3);doc.setDrawColor(...LINE);doc.setLineWidth(.25);doc.rect(M,y,CW,h);doc.setFillColor(...col);doc.rect(M,y,CW,.9,'F');lay(false,y+2.5,items);y+=h+4};
-  const sec=t=>{need(48);y+=1;bar(t)};
+  const sec=(t,k)=>{need(48);y+=1;bar(t);PGS[k||t]=pg};
+
+  // ---- portada (foto elegida)
+  const cv=S.cover&&(S.cover.k==='g'?S.fot[S.cover.j]:((S.areas[S.cover.i]||{}).fot||[])[S.cover.j]);
+  if(cv){const bw=CW,bh=62,k=Math.min(bw/cv.w,bh/cv.h),w=cv.w*k,h=cv.h*k;doc.setDrawColor(...LINE);doc.setLineWidth(.25);doc.rect(M,y-3,CW,bh+4);doc.addImage(pic(cv),'JPEG',M+(CW-w)/2,y-1+(bh-h)/2,w,h);y+=bh+8}
+
+  // ---- resumen ejecutivo (primera página)
+  {const A=S.areas.filter(hasData),cnt=c=>A.filter(a=>a.cond===c).length,sinR=A.filter(a=>!a.cond).length;
+   const AT=A.filter(attn);const est=46+HAL.length*6+AT.length*5.6+(S.conclT?10:0);need(Math.min(est,230));
+   const y0=y-3;doc.setFillColor(...cNAVY);doc.rect(M,y0,CW,.9,'F');
+   T('RESUMEN EJECUTIVO',M+3,y+3,{s:9,b:1,c:cNAVY,cs:.5});y+=8;
+   if(S.concl){chip(S.concl,M+3,y+1,hx(CK[S.concl]));y+=7}
+   if(S.conclT){wrap(S.conclT,IW,9).forEach(l=>{T(l,M+3,y,{s:9});y+=4.2});y+=2}
+   const bx=[['Bueno',cnt('Bueno'),cGREEN],['Regular',cnt('Regular'),cAMBER],['Deficiente',cnt('Deficiente'),cDANGER],['No accedido',cnt('No accedido'),hx('#5a6f8f')],['Sin registrar',sinR,MUTED]],bw=IW/5;
+   bx.forEach((b,i)=>{const x=M+3+i*bw;doc.setFillColor(...b[2]);doc.rect(x,y,bw-2,.9,'F');doc.setDrawColor(...LINE);doc.setLineWidth(.2);doc.rect(x,y,bw-2,13);T(String(b[1]),x+2.5,y+8,{s:13,b:1,c:cNAVY});T(b[0].toUpperCase(),x+2.5,y+11.4,{s:5.8,b:1,c:MUTED,cs:.2})});
+   y+=17;
+   T(`ÁREAS INSPECCIONADAS: ${A.filter(doneA).length} de ${A.length}   ·   HALLAZGOS: ${HAL.length} (${HAL.filter(h=>h.sev==='Alta').length} alta)`,M+3,y,{s:7.5,b:1,c:MUTED,cs:.2});y+=5;
+   if(HAL.length){T('HALLAZGOS POR SEVERIDAD',M+3,y,{s:7,b:1,c:MUTED,cs:.3});y+=4.2;HAL.forEach((h,i)=>{need(6);chip(h.sev,M+3,y+.8,hx(CS[h.sev]));T(wrap(`Hallazgo ${i+1}: ${h.tipo}${h.ubic?' · '+h.ubic:''}`,IW-24,8.5)[0],M+22,y,{s:8.5,c:cNAVY});y+=5.6});y+=1}
+   if(AT.length){T('ÁREAS QUE REQUIEREN ATENCIÓN',M+3,y,{s:7,b:1,c:MUTED,cs:.3});y+=4.2;AT.forEach(a=>{need(6);chip(a.cond,M+3,y+.8,hx(CC[a.cond]));T(wrap(`${a.n}  (${a.d})`,IW-30,8.5)[0],M+28,y,{s:8.5,c:cNAVY});y+=5.6});y+=1}
+   doc.setDrawColor(...LINE);doc.setLineWidth(.25);doc.rect(M,y0,CW,y-y0);y+=5;
+   var idxP=pg,idxY=y;y+=9}
 
   // datos
   sec('Datos de la visita');
@@ -376,19 +417,25 @@ async function makePDF(){
     {t:'val',l:'Responsable del informe',v:S.insp},{t:'cols',c:[['Apertura',S.apertura],['Pisos',S.pisos],['Habitaciones',S.habs]]}]);
   if(S.resumen){sec('Resumen de la visita');card(cGREEN,[{t:'text',l:'',v:S.resumen}])}
 
+  // hallazgos (primero lo crítico)
+  sec('Hallazgos');
+  if(!HAL.length){T('Sin hallazgos en esta visita.',M,y,{c:MUTED});y+=8}
+  HAL.forEach((h,i)=>card(cDANGER,[{t:'cols',c:[[`Hallazgo ${i+1} · Tipo`,h.tipo],['Estudio adicional',h.estudio||'No']]},{t:'segs',l:'Severidad',o:['Baja','Media','Alta'],v:h.sev,cols:CS},...(h.ubic?[{t:'val',l:'Ubicación',v:h.ubic}]:[]),{t:'text',l:'Descripción',v:h.desc||'–'},...(h.rec?[{t:'text',l:'Recomendación',v:h.rec}]:[]),...(num(h.capex)?[{t:'val',l:'CAPEX estimado (US$)',v:usd(num(h.capex)),b:1}]:[])]));
+  const tot=HAL.reduce((a,h)=>a+num(h.capex),0);
+  if(tot){need(12);doc.setFillColor(...cNAVY);doc.roundedRect(M,y,CW,8,1,1,'F');T('CAPEX ESTIMADO TOTAL',M+3,y+5.4,{s:9,b:1,c:WHITE,cs:.4});T(usd(tot),W-M-3,y+5.5,{s:11,b:1,c:WHITE,a:'right'});y+=12}
+
   // áreas
   sec('Áreas inspeccionadas');
   const hasA=DISC.some(d=>S.areas.some(a=>a.d===d&&hasData(a)));
   if(!hasA){T('Sin áreas registradas.',M,y,{c:MUTED});y+=8}
-  DISC.forEach(d=>{const L=S.areas.filter(a=>a.d===d&&hasData(a));if(!L.length)return;const n=L.filter(doneA).length;need(100);doc.setFillColor(...cNAVY);doc.roundedRect(M,y,CW,6.4,1,1,'F');T(`${d}  ${n}/${S.areas.filter(a=>a.d===d).length}`,M+3,y+4.4,{s:8.5,b:1,c:WHITE,cs:.3});y+=9.5;
-    L.forEach(a=>card(cBLUE,[{t:'val',l:'Área',v:a.n,b:1},{t:'segs',l:'Condición',o:['Bueno','Regular','Deficiente','No accedido'],v:a.cond,cols:CC},...(a.nota?[{t:'text',l:'Observación',v:a.nota}]:[]),...((a.fot&&a.fot.length)?[{t:'photos',v:a.fot}]:[])]))});
-
-  // hallazgos
-  sec('Hallazgos');
-  if(!S.hal.length){T('Sin hallazgos en esta visita.',M,y,{c:MUTED});y+=8}
-  S.hal.forEach(h=>card(cDANGER,[{t:'cols',c:[['Tipo',h.tipo],['Estudio adicional',h.estudio||'No']]},{t:'segs',l:'Severidad',o:['Baja','Media','Alta'],v:h.sev,cols:CS},...(h.ubic?[{t:'val',l:'Ubicación',v:h.ubic}]:[]),{t:'text',l:'Descripción',v:h.desc||'–'},...(h.rec?[{t:'text',l:'Recomendación',v:h.rec}]:[]),...(num(h.capex)?[{t:'val',l:'CAPEX estimado (US$)',v:usd(num(h.capex)),b:1}]:[])]));
-  const tot=S.hal.reduce((a,h)=>a+num(h.capex),0);
-  if(tot){need(12);doc.setFillColor(...cNAVY);doc.roundedRect(M,y,CW,8,1,1,'F');T('CAPEX ESTIMADO TOTAL',M+3,y+5.4,{s:9,b:1,c:WHITE,cs:.4});T(usd(tot),W-M-3,y+5.5,{s:11,b:1,c:WHITE,a:'right'});y+=12}
+  DISC.forEach(d=>{const L=S.areas.filter(a=>a.d===d&&hasData(a));if(!L.length)return;const rich=L.filter(a=>a.nota||(a.fot&&a.fot.length)),plain=L.filter(a=>!(a.nota||(a.fot&&a.fot.length)));const n=L.filter(doneA).length;
+    need(rich.length?100:36);doc.setFillColor(...cNAVY);doc.roundedRect(M,y,CW,6.4,1,1,'F');T(`${d}  ${n}/${S.areas.filter(a=>a.d===d).length}`,M+3,y+4.4,{s:8.5,b:1,c:WHITE,cs:.3});y+=9.5;
+    rich.forEach(a=>{const st=attn(a)?hx(CC[a.cond]):null,hr=halRef(a),nc=a.cond==='Deficiente'?cDANGER:a.cond==='Regular'?cAMB2:BODY;
+      card(cBLUE,[{t:'val',l:'Área',v:a.n,b:1},...(hr?[{t:'note',v:`Ver hallazgo ${hr}`,c:cDANGER}]:[]),{t:'segs',l:'Condición',o:['Bueno','Regular','Deficiente','No accedido'],v:a.cond,cols:CC},...(a.nota?[{t:'text',l:'Observación',v:a.nota,c:nc,cb:attn(a)}]:[]),...((a.fot&&a.fot.length)?[{t:'photos',v:a.fot,cap:a.fot.map(()=>a.n)}]:[])],st)});
+    if(plain.length){need(20);T('SIN OBSERVACIONES NI FOTOS',M+1,y,{s:7,b:1,c:MUTED,cs:.3});y+=3.5;
+      plain.forEach(a=>{need(8);const st=attn(a);if(st){doc.setFillColor(...hx(CC[a.cond]));doc.rect(M,y-.5,1.6,6.4,'F')}
+        T(wrap(a.n,CW*.6,9)[0],M+4,y+3.6,{s:9,c:cNAVY});const hr=halRef(a);if(hr)T(`Ver hallazgo ${hr}`,M+CW*.5,y+3.6,{s:7.5,b:1,c:cDANGER});if(a.cond)chip(a.cond,M+CW*.75,y+3.8,hx(CC[a.cond]));
+        doc.setDrawColor(...LINE);doc.setLineWidth(.15);doc.line(M,y+5.9,M+CW,y+5.9);y+=6.4});y+=4}});
 
   // pendientes
   if(S.pen.length){sec('Solicitudes pendientes');S.pen.forEach(p=>card(cNAVY,[{t:'val',l:'Solicitud o pendiente',v:p.t},{t:'cols',c:[['Responsable',p.resp],['Fecha',fmtF(p.f)]]}]))}
@@ -397,27 +444,27 @@ async function makePDF(){
 
   // fotos generales
   if(S.fot.length){sec('Registro fotográfico');
-    const pw=(CW-6)/2;let col=0,rowH=0,k=0;
-    for(const f of S.fot){k++;const sc=Math.min(pw/f.w,80/f.h),iw=f.w*sc,ph=f.h*sc,cl=wrap(`${k}. ${f.c||''}`,pw,8),bh=ph+cl.length*3.6+7;
+    const pw=(CW-6)/2;let col=0,rowH=0;
+    for(const f of S.fot){fn++;const sc=Math.min(pw/f.w,80/f.h),iw=f.w*sc,ph=f.h*sc,cl=wrap(`Foto ${fn}${f.c?' · '+f.c:''}`,pw,8),bh=ph+cl.length*3.6+7;
       if(col===0)need(bh);
-      const x=M+col*(pw+6);doc.addImage(f.d,'JPEG',x,y,iw,ph);doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(...MUTED);doc.text(cl,x,y+ph+4);
+      const x=M+col*(pw+6);doc.addImage(pic(f),'JPEG',x,y,iw,ph);doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(...MUTED);doc.text(cl,x,y+ph+4);
       rowH=Math.max(rowH,bh);col++;if(col===2){col=0;y+=rowH;rowH=0}}
     if(col===1)y+=rowH}
 
-  // conclusión y KPIs (como la pestaña PDF del app)
-  if(S.concl||S.conclT){sec('Conclusión preliminar');card(cDANGER,[{t:'stack',l:'',o:Object.keys(CK),v:S.concl,cols:CK},...(S.conclT?[{t:'text',l:'Comentario',v:S.conclT}]:[])])}
-  {need(26);const alta=S.hal.filter(h=>h.sev==='Alta').length,def=S.areas.filter(a=>a.cond==='Deficiente').length;
-  const kw=(CW-4)/2;[['ÁREAS',String(nInsp()),`de ${S.areas.filter(hasData).length||S.areas.length} · ${def} deficientes`,cBLUE],['HALLAZGOS',String(S.hal.length),`${alta} de severidad alta`,cGREEN]].forEach((k,i)=>{const x=M+i*(kw+4);doc.setDrawColor(...LINE);doc.setLineWidth(.25);doc.rect(x,y,kw,20);doc.setFillColor(...k[3]);doc.rect(x,y,kw,.9,'F');T(k[0],x+3,y+6,{s:6.5,b:1,c:MUTED,cs:.3});T(k[1],x+3,y+13.5,{s:15,b:1,c:cNAVY});T(k[2],x+3,y+17,{s:7.5,c:MUTED})});y+=24}
+  // contenido con páginas (en la primera página)
+  {const it=[['Datos de la visita','Datos'],['Hallazgos','Hallazgos'],['Áreas inspeccionadas','Áreas'],['Solicitudes pendientes','Pendientes'],['Pasos a seguir','Pasos a seguir'],['Registro fotográfico','Fotos']].filter(x=>PGS[x[0]]);
+   doc.setPage(idxP);T('CONTENIDO',M,idxY,{s:7,b:1,c:MUTED,cs:.3});
+   const line=it.map(x=>`${x[1]} p.${PGS[x[0]]}`).join('     ·     ');wrap(line,CW-24,8.5).forEach((l,i)=>T(l,M+22,idxY+i*4.2,{s:8.5,b:1,c:cNAVY}))}
 
   const np=doc.getNumberOfPages();
-  for(let i=1;i<=np;i++){doc.setPage(i);doc.setDrawColor(...LINE);doc.setLineWidth(.25);doc.line(M,H-12,W-M,H-12);T(`Grupo Roble · Informe de visita · ${S.hotel||''}`,M,H-7,{s:7.5,c:MUTED});T(`Página ${i} de ${np}`,W-M,H-7,{s:7.5,c:MUTED,a:'right'})}
+  for(let i=1;i<=np;i++){doc.setPage(i);doc.setDrawColor(...LINE);doc.setLineWidth(.25);doc.line(M,H-12,W-M,H-12);T(`Grupo Roble · Informe de visita · ${S.hotel||''}`,M,H-7,{s:7.5,c:MUTED});T(`Generado ${fmtF(today())} ${new Date().toTimeString().slice(0,5)} · v19${LT?' · ligero':''}`,W/2,H-7,{s:7.5,c:MUTED,a:'center'});T(`Página ${i} de ${np}`,W-M,H-7,{s:7.5,c:MUTED,a:'right'})}
   return doc.output('blob');
 }
 async function getPDF(){
   if(!S.hotel){toast('Indica el hotel en la pestaña Datos');go(0);return null}
   if(!window.jspdf){toast('No cargó la librería PDF; abre la app con internet una vez');return null}
   $('#pdfNote').textContent='Generando…';
-  try{const blob=await makePDF();$('#pdfNote').textContent='';return {blob,name:`Informe_Visita_${S.hotel.replace(/[^\w]+/g,'_')}_${S.fecha}.pdf`}}
+  try{const blob=await makePDF();$('#pdfNote').textContent='';return {blob,name:`Informe_Visita_${S.hotel.replace(/[^\w]+/g,'_')}_${S.fecha}${LITE()?'_ligero':''}.pdf`}}
   catch(e){console.error(e);$('#pdfNote').textContent='Error al generar el PDF: '+e.message;return null}}
 function download(blob,name){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000)}
 const asunto=()=>`Informe de visita ${S.hotel||''} – ${discTxt(S)} – ${fmtF(S.fecha)}`;
