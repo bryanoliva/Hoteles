@@ -264,7 +264,8 @@ function renderHal(){
   <label>Ubicación</label><input data-p="hal.${i}.ubic" value="${esc(h.ubic)}" placeholder="Nivel, eje o área">
   <label>Descripción ${micBtn(`hal.${i}.desc`)}</label><textarea data-p="hal.${i}.desc" placeholder="Qué se observó">${esc(h.desc)}</textarea>
   <label>Recomendación ${micBtn(`hal.${i}.rec`)}</label><textarea data-p="hal.${i}.rec">${esc(h.rec)}</textarea>
-  <label>CAPEX estimado (US$)</label><input data-p="hal.${i}.capex" inputmode="decimal" value="${esc(h.capex)}" placeholder="Opcional"></div>`).join('');
+  <label>CAPEX estimado (US$)</label><input data-p="hal.${i}.capex" inputmode="decimal" value="${esc(h.capex)}" placeholder="Opcional">
+  <label>Fotos del hallazgo</label><div class="thumbs">${(h.fot||[]).map((f,j)=>`<div class="thumb"><img src="${f.d}"><button data-delhf="${i}.${j}">Quitar</button></div>`).join('')}</div><label class="btn s" style="cursor:pointer;margin-top:10px;font-size:13px;letter-spacing:0;text-transform:none;color:var(--navy)">+ Agregar foto<input type="file" accept="image/*" multiple data-hfoto="${i}" style="display:none"></label></div>`).join('');
   $('#penL').innerHTML=S.pen.map((p,i)=>`<div class="card"><button class="x" data-del="pen" data-i="${i}">Quitar</button><label>Solicitud o pendiente</label><input data-p="pen.${i}.t" value="${esc(p.t)}"><div class="row" style="margin-top:11px"><div><label>Responsable</label><input data-p="pen.${i}.resp" value="${esc(p.resp)}"></div><div><label>Fecha</label><input type="date" data-p="pen.${i}.f" value="${esc(p.f)}"></div></div></div>`).join('');
 }
 function renderPasos(){$('#pasL').innerHTML=(S.pasos||[]).map((x,i)=>`<div class="card g"><button class="x" data-del="pasos" data-i="${i}">Quitar</button><label>Paso a seguir</label><textarea data-p="pasos.${i}.t" placeholder="Qué se debe hacer">${esc(x.t)}</textarea><div class="row" style="margin-top:11px"><div><label>Responsable</label><input data-p="pasos.${i}.resp" value="${esc(x.resp)}"></div><div><label>Fecha</label><input type="date" data-p="pasos.${i}.f" value="${esc(x.f)}"></div></div><label>Estado</label>${seg('pasos.'+i+'.est',['Pendiente','En proceso','Hecho'],x.est,{Pendiente:'#5a6f8f','En proceso':'#e08030',Hecho:'#5c9e5c'})}</div>`).join('')}
@@ -308,12 +309,14 @@ document.addEventListener('click',e=>{
     if(k==='area')S.areas.push({d:inspD,n:'',cond:'',nota:'',fot:[]});
     else if(k==='tipicasAll'){let c=0;DISC.forEach(d=>{const have=new Set(S.areas.filter(x=>x.d===d).map(x=>x.n));AREAS[d].filter(n=>!have.has(n)).forEach(n=>{S.areas.push({d,n,cond:'',nota:'',fot:[]});c++})});toast(c?`${c} áreas agregadas`:'Ya están todas las áreas típicas')}
     else if(k==='tipicas'){const have=new Set(S.areas.filter(x=>x.d===inspD).map(x=>x.n));const add=AREAS[inspD].filter(n=>!have.has(n));S.areas.push(...add.map(n=>({d:inspD,n,cond:'',nota:'',fot:[]})));toast(add.length?`${add.length} áreas agregadas`:'Ya están todas las áreas típicas')}
-    else if(k==='hal')S.hal.push({tipo:TIPO_D[inspD],sev:'Media',ubic:'',desc:'',rec:'',capex:'',estudio:'No'});
+    else if(k==='hal')S.hal.push({tipo:TIPO_D[inspD],sev:'Media',ubic:'',desc:'',rec:'',capex:'',estudio:'No',fot:[]});
     else if(k==='pen')S.pen.push({t:'',resp:'',f:''});
     else if(k==='paso'){S.pasos=S.pasos||[];S.pasos.push({t:'',resp:'',f:'',est:'Pendiente'})}
     renderInsp();renderHal();renderPasos();head();save();return}
   const dpt=e.target.closest('[data-delpart]');
   if(dpt){S.part.splice(+dpt.dataset.delpart,1);renderPart();save();return}
+  const dhf=e.target.closest('[data-delhf]');
+  if(dhf){const [i,j]=dhf.dataset.delhf.split('.').map(Number);S.hal[i].fot.splice(j,1);renderHal();save();return}
   const daf=e.target.closest('[data-delaf]');
   if(daf){const [i,j]=daf.dataset.delaf.split('.').map(Number);S.areas[i].fot.splice(j,1);renderInsp();save();return}
   const d=e.target.closest('[data-del]');
@@ -322,7 +325,8 @@ document.addEventListener('click',e=>{
 $('#reset').onclick=e=>confirmTap(e.target,'reset',()=>{const id=S.id;S=null;delRep(id);showList();toast('Informe eliminado')});
 
 // fotos
-document.addEventListener('change',async e=>{const el=e.target;if(el.dataset.afoto===undefined||!S)return;const a=S.areas[+el.dataset.afoto];a.fot=a.fot||[];for(const f of el.files){try{a.fot.push(await shrink(f))}catch(x){toast('No se pudo leer una foto')}}el.value='';renderInsp();save()});
+document.addEventListener('change',async e=>{const el=e.target;if(el.dataset.hfoto!==undefined&&S){const h=S.hal[+el.dataset.hfoto];h.fot=h.fot||[];for(const f of el.files){try{h.fot.push(await shrink(f))}catch(x){toast('No se pudo leer una foto')}}el.value='';renderHal();save();return}
+  if(el.dataset.afoto===undefined||!S)return;const a=S.areas[+el.dataset.afoto];a.fot=a.fot||[];for(const f of el.files){try{a.fot.push(await shrink(f))}catch(x){toast('No se pudo leer una foto')}}el.value='';renderInsp();save()});
 function shareText(){const alta=S.hal.filter(h=>h.sev==='Alta').length,def=S.areas.filter(a=>a.cond==='Deficiente').length;
   return `Informe de visita – ${S.hotel||'Hotel'} (${discTxt(S)})\nFecha: ${fmtF(S.fecha)} · ${S.dia}\nÁreas inspeccionadas: ${nInsp()} de ${S.areas.length} (${def} deficientes)\nHallazgos: ${S.hal.length} (${alta} de severidad alta)${S.concl?'\nConclusión preliminar: '+S.concl:''}${S.resumen?'\n\n'+S.resumen:''}${S.pasos&&S.pasos.length?'\n\nPasos a seguir:\n'+S.pasos.map((x,i)=>`${i+1}. ${x.t}${x.resp?' ('+x.resp+')':''}`).join('\n'):''}\n\nSe adjunta el informe en PDF.\nGrupo Roble · Debida diligencia hoteles Hyatt`}
 function buildShare(){const su=`Informe de visita ${S.hotel||''} – ${discTxt(S)} – ${fmtF(S.fecha)}`,b=shareText(),q=encodeURIComponent;
@@ -355,7 +359,7 @@ async function makePDF(){
   // ---- modo ligero y numeración de fotos
   const LT=!!(document.getElementById('light')&&document.getElementById('light').checked);
   const cache=new Map();
-  if(LT){for(const f of [...S.fot,...S.areas.flatMap(a=>a.fot||[])]){try{cache.set(f,await liteImg(f.d))}catch(e){}}}
+  if(LT){for(const f of [...S.fot,...S.areas.flatMap(a=>a.fot||[]),...S.hal.flatMap(h=>h.fot||[])]){try{cache.set(f,await liteImg(f.d))}catch(e){}}}
   const pic=f=>cache.get(f)||f.d;
   let fn=0;
   const PGS={};
@@ -420,7 +424,7 @@ async function makePDF(){
   // hallazgos (primero lo crítico)
   sec('Hallazgos');
   if(!HAL.length){T('Sin hallazgos en esta visita.',M,y,{c:MUTED});y+=8}
-  HAL.forEach((h,i)=>card(cDANGER,[{t:'cols',c:[[`Hallazgo ${i+1} · Tipo`,h.tipo],['Estudio adicional',h.estudio||'No']]},{t:'segs',l:'Severidad',o:['Baja','Media','Alta'],v:h.sev,cols:CS},...(h.ubic?[{t:'val',l:'Ubicación',v:h.ubic}]:[]),{t:'text',l:'Descripción',v:h.desc||'–'},...(h.rec?[{t:'text',l:'Recomendación',v:h.rec}]:[]),...(num(h.capex)?[{t:'val',l:'CAPEX estimado (US$)',v:usd(num(h.capex)),b:1}]:[])]));
+  HAL.forEach((h,i)=>card(cDANGER,[{t:'cols',c:[[`Hallazgo ${i+1} · Tipo`,h.tipo],['Estudio adicional',h.estudio||'No']]},{t:'segs',l:'Severidad',o:['Baja','Media','Alta'],v:h.sev,cols:CS},...(h.ubic?[{t:'val',l:'Ubicación',v:h.ubic}]:[]),{t:'text',l:'Descripción',v:h.desc||'–'},...(h.rec?[{t:'text',l:'Recomendación',v:h.rec}]:[]),...(num(h.capex)?[{t:'val',l:'CAPEX estimado (US$)',v:usd(num(h.capex)),b:1}]:[]),...((h.fot&&h.fot.length)?[{t:'photos',v:h.fot,cap:h.fot.map(()=>`Hallazgo ${i+1}`)}]:[])]));
   const tot=HAL.reduce((a,h)=>a+num(h.capex),0);
   if(tot){need(12);doc.setFillColor(...cNAVY);doc.roundedRect(M,y,CW,8,1,1,'F');T('CAPEX ESTIMADO TOTAL',M+3,y+5.4,{s:9,b:1,c:WHITE,cs:.4});T(usd(tot),W-M-3,y+5.5,{s:11,b:1,c:WHITE,a:'right'});y+=12}
 
@@ -457,7 +461,7 @@ async function makePDF(){
    const line=it.map(x=>`${x[1]} p.${PGS[x[0]]}`).join('     ·     ');wrap(line,CW-24,8.5).forEach((l,i)=>T(l,M+22,idxY+i*4.2,{s:8.5,b:1,c:cNAVY}))}
 
   const np=doc.getNumberOfPages();
-  for(let i=1;i<=np;i++){doc.setPage(i);doc.setDrawColor(...LINE);doc.setLineWidth(.25);doc.line(M,H-12,W-M,H-12);T(`Grupo Roble · Informe de visita · ${S.hotel||''}`,M,H-7,{s:7.5,c:MUTED});T(`Generado ${fmtF(today())} ${new Date().toTimeString().slice(0,5)} · v19${LT?' · ligero':''}`,W/2,H-7,{s:7.5,c:MUTED,a:'center'});T(`Página ${i} de ${np}`,W-M,H-7,{s:7.5,c:MUTED,a:'right'})}
+  for(let i=1;i<=np;i++){doc.setPage(i);doc.setDrawColor(...LINE);doc.setLineWidth(.25);doc.line(M,H-12,W-M,H-12);T(`Grupo Roble · Informe de visita · ${S.hotel||''}`,M,H-7,{s:7.5,c:MUTED});T(`Generado ${fmtF(today())} ${new Date().toTimeString().slice(0,5)} · v20${LT?' · ligero':''}`,W/2,H-7,{s:7.5,c:MUTED,a:'center'});T(`Página ${i} de ${np}`,W-M,H-7,{s:7.5,c:MUTED,a:'right'})}
   return doc.output('blob');
 }
 async function getPDF(){
